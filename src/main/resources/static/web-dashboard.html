@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Accident Alert System</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        :root {
+          --red: #E24B4A; --red-light: #FCEBEB; --red-dark: #A32D2D;
+          --green: #3B6D11; --green-light: #EAF3DE; --green-dark: #27500A;
+          --amber: #BA7517; --amber-light: #FAEEDA; --amber-dark: #854F0B;
+          --blue: #185FA5; --blue-light: #E6F1FB; --blue-dark: #0C447C;
+          --gray: #5F5E5A; --gray-light: #F1EFE8; --gray-dark: #444441;
+          --bg: #f8f7f4;
+          --card: #ffffff;
+          --border: #e2e0d8;
+          --text: #1a1a18;
+          --text-muted: #6b6a66;
+          --radius: 12px;
+          --shadow: 0 1px 4px rgba(0,0,0,0.08);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Space Grotesk', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+        /* HEADER */
+        .header {
+          background: #1a1a18;
+          color: white;
+          padding: 16px 32px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          position: sticky;
+          top: 0;
+          z-index: 100;
+        }
+        .header-brand { display: flex; align-items: center; gap: 12px; }
+        .header-icon {
+          width: 36px; height: 36px; background: var(--red); border-radius: 8px;
+          display: flex; align-items: center; justify-content: center; font-size: 18px;
+        }
+        .header h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.3px; }
+        .header p { font-size: 12px; color: #a0a09c; margin-top: 1px; }
+        .status-dot {
+          display: flex; align-items: center; gap: 8px;
+          font-size: 12px; color: #a0a09c;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: #639922; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+        /* LAYOUT */
+        .container { max-width: 1100px; margin: 0 auto; padding: 28px 24px; }
+
+        /* TABS */
+        .tabs { display: flex; gap: 4px; margin-bottom: 24px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px; width: fit-content; }
+        .tab {
+          padding: 8px 18px; border-radius: 8px; border: none; background: none;
+          font-family: inherit; font-size: 13px; font-weight: 500; color: var(--text-muted);
+          cursor: pointer; transition: all 0.15s;
+        }
+        .tab.active { background: #1a1a18; color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* CARDS */
+        .card {
+          background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 24px; margin-bottom: 16px; box-shadow: var(--shadow);
+        }
+        .card-title {
+          font-size: 14px; font-weight: 600; color: var(--text-muted);
+          text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 20px;
+          padding-bottom: 12px; border-bottom: 1px solid var(--border);
+        }
+
+        /* FORM */
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .form-grid.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+        .form-grid.cols-1 { grid-template-columns: 1fr; }
+        .field { display: flex; flex-direction: column; gap: 6px; }
+        .field.full { grid-column: 1 / -1; }
+        label { font-size: 12px; font-weight: 500; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+        input, select, textarea {
+          padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px;
+          font-family: inherit; font-size: 14px; color: var(--text); background: var(--bg);
+          transition: border-color 0.15s, box-shadow 0.15s; outline: none;
+        }
+        input:focus, select:focus, textarea:focus {
+          border-color: #1a1a18; box-shadow: 0 0 0 3px rgba(26,26,24,0.08);
+        }
+        textarea { resize: vertical; min-height: 80px; }
+
+        /* BUTTONS */
+        .btn {
+          padding: 11px 22px; border-radius: 8px; border: none;
+          font-family: inherit; font-size: 14px; font-weight: 600;
+          cursor: pointer; transition: all 0.15s; display: inline-flex;
+          align-items: center; gap: 8px;
+        }
+        .btn-primary { background: #1a1a18; color: white; }
+        .btn-primary:hover { background: #333; transform: translateY(-1px); }
+        .btn-danger { background: var(--red); color: white; }
+        .btn-danger:hover { background: var(--red-dark); transform: translateY(-1px); }
+        .btn-success { background: var(--green); color: white; }
+        .btn-success:hover { background: var(--green-dark); transform: translateY(-1px); }
+        .btn-amber { background: var(--amber); color: white; }
+        .btn-amber:hover { background: var(--amber-dark); transform: translateY(-1px); }
+        .btn:active { transform: translateY(0) scale(0.98); }
+        .btn-row { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+
+        /* SEVERITY BUTTONS */
+        .severity-selector { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+        .severity-btn {
+          padding: 8px 16px; border-radius: 8px; border: 2px solid transparent;
+          font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+          transition: all 0.15s;
+        }
+        .severity-btn.low { background: var(--amber-light); color: var(--amber-dark); border-color: var(--amber); }
+        .severity-btn.medium { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+        .severity-btn.high { background: var(--red-light); color: var(--red-dark); border-color: var(--red); }
+        .severity-btn.selected { transform: scale(1.05); box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+
+        /* RESPONSE PANEL */
+        .response-panel {
+          background: #1a1a18; border-radius: var(--radius); padding: 16px 20px;
+          margin-top: 16px; display: none;
+        }
+        .response-panel.visible { display: block; }
+        .response-label { font-size: 11px; font-weight: 600; color: #6b6a66; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+        .response-body { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a8ff78; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+        .response-body.error { color: #ff6b6b; }
+
+        /* STATUS BADGE */
+        .badge {
+          display: inline-flex; align-items: center; gap: 5px;
+          padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600;
+        }
+        .badge-success { background: var(--green-light); color: var(--green-dark); }
+        .badge-danger { background: var(--red-light); color: var(--red-dark); }
+        .badge-amber { background: var(--amber-light); color: var(--amber-dark); }
+        .badge-blue { background: var(--blue-light); color: var(--blue-dark); }
+        .badge-gray { background: var(--gray-light); color: var(--gray-dark); }
+
+        /* ALERT FLOW DIAGRAM */
+        .flow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+        .flow-step {
+          padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 500;
+          background: var(--gray-light); color: var(--gray-dark);
+          border: 1px solid var(--border);
+        }
+        .flow-step.active { background: #1a1a18; color: white; border-color: #1a1a18; }
+        .flow-step.done { background: var(--green-light); color: var(--green-dark); border-color: var(--green); }
+        .flow-arrow { color: var(--text-muted); font-size: 18px; }
+
+        /* CONFIRM BUTTONS */
+        .confirm-btns { display: flex; gap: 12px; margin-top: 20px; }
+        .confirm-btns .btn { flex: 1; justify-content: center; padding: 14px; font-size: 15px; }
+
+        /* INFO BOX */
+        .info-box {
+          background: var(--blue-light); border: 1px solid #b5d4f4; border-radius: 8px;
+          padding: 12px 16px; font-size: 13px; color: var(--blue-dark);
+          margin-bottom: 16px; line-height: 1.6;
+        }
+        .warn-box {
+          background: var(--red-light); border: 1px solid #f7c1c1; border-radius: 8px;
+          padding: 12px 16px; font-size: 13px; color: var(--red-dark);
+          margin-bottom: 16px; line-height: 1.6;
+        }
+
+        /* HISTORY TABLE */
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { text-align: left; padding: 10px 14px; border-bottom: 2px solid var(--border); font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); }
+        td { padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--text); }
+        tr:last-child td { border-bottom: none; }
+        tr:hover td { background: var(--bg); }
+
+        /* LOADING */
+        .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.6s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* DRIVER ID DISPLAY */
+        .driver-id-box {
+          background: var(--green-light); border: 1px solid #c0dd97; border-radius: 8px;
+          padding: 14px 18px; margin-top: 16px; display: none;
+        }
+        .driver-id-box p { font-size: 13px; color: var(--green-dark); }
+        .driver-id-box strong { font-size: 20px; font-family: 'JetBrains Mono', monospace; }
+
+        @media (max-width: 640px) {
+          .form-grid, .form-grid.cols-3 { grid-template-columns: 1fr; }
+          .container { padding: 16px; }
+          .header { padding: 12px 16px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+    <div class="header-brand">
+        <div class="header-icon">🚨</div>
+        <div>
+            <h1>Smart Accident Alert System</h1>
+            <p>Final Year Project — Web Test Interface</p>
+        </div>
+    </div>
+    <div class="status-dot">
+        <div class="dot"></div>
+        <span>API: <span id="api-url-display">localhost:8080</span></span>
+    </div>
+</div>
+
+<div class="container">
+
+    <!-- API URL CONFIG -->
+    <div class="card" style="margin-bottom: 20px;">
+        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <label style="font-size:12px;font-weight:600;color:var(--text-muted);white-space:nowrap;">BACKEND URL</label>
+            <input id="base-url" value="http://localhost:8081" style="flex:1;min-width:200px;font-family:'JetBrains Mono',monospace;font-size:13px;" />
+            <button class="btn btn-primary" onclick="saveBaseUrl()">Set URL</button>
+            <span id="url-saved" style="font-size:12px;color:var(--green);display:none;">✓ Saved</span>
+        </div>
+    </div>
+
+    <!-- TABS -->
+    <div class="tabs">
+        <button class="tab active" onclick="showTab('driver')">1. Register Driver</button>
+        <button class="tab" onclick="showTab('contact')">2. Add Contacts</button>
+        <button class="tab" onclick="showTab('location')">3. Update Location</button>
+        <button class="tab" onclick="showTab('accident')">4. Report Accident</button>
+        <button class="tab" onclick="showTab('history')">5. History</button>
+    </div>
+
+    <!-- ======================== TAB 1: REGISTER DRIVER ======================== -->
+    <div id="tab-driver" class="tab-content active">
+        <div class="card">
+            <div class="card-title">Register New Driver</div>
+            <div class="info-box">
+                This registers a driver in the system. The <strong>Device ID</strong> is how your mobile app or IoT device identifies itself to the backend.
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label>Full Name *</label>
+                    <input id="d-name" placeholder="Rahul Sharma" />
+                </div>
+                <div class="field">
+                    <label>Email *</label>
+                    <input id="d-email" type="email" placeholder="rahul@gmail.com" />
+                </div>
+                <div class="field">
+                    <label>Phone (10 digits) *</label>
+                    <input id="d-phone" placeholder="9876543210" maxlength="10" />
+                </div>
+                <div class="field">
+                    <label>Device ID *</label>
+                    <input id="d-device" placeholder="MOBILE-001" />
+                </div>
+                <div class="field">
+                    <label>Vehicle Number</label>
+                    <input id="d-vehicle" placeholder="MH-20-AB-1234" />
+                </div>
+                <div class="field">
+                    <label>Blood Group</label>
+                    <select id="d-blood">
+                        <option value="">Select...</option>
+                        <option>A+</option><option>A-</option>
+                        <option>B+</option><option>B-</option>
+                        <option>AB+</option><option>AB-</option>
+                        <option>O+</option><option>O-</option>
+                    </select>
+                </div>
+            </div>
+            <div class="btn-row">
+                <button class="btn btn-primary" onclick="registerDriver()">
+                    <span id="d-spinner" style="display:none" class="spinner"></span>
+                    Register Driver
+                </button>
+                <button class="btn" style="background:var(--gray-light);color:var(--gray-dark)" onclick="clearForm('driver')">Clear</button>
+            </div>
+            <div class="driver-id-box" id="driver-id-box">
+                <p>Driver registered! Save this ID for other operations:</p>
+                <strong id="driver-id-value"></strong>
+            </div>
+            <div class="response-panel" id="d-response">
+                <div class="response-label">API Response</div>
+                <div class="response-body" id="d-response-body"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================== TAB 2: ADD CONTACT ======================== -->
+    <div id="tab-contact" class="tab-content">
+        <div class="card">
+            <div class="card-title">Add Emergency Contact</div>
+            <div class="info-box">
+                Add contacts who will receive <strong>SMS + Email</strong> when an accident is detected. Priority 1 = first to be notified.
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label>Driver ID *</label>
+                    <input id="c-driver-id" placeholder="1" type="number" />
+                </div>
+                <div class="field">
+                    <label>Priority</label>
+                    <select id="c-priority">
+                        <option value="1">1 — First notified</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label>Contact Name *</label>
+                    <input id="c-name" placeholder="Priya Sharma" />
+                </div>
+                <div class="field">
+                    <label>Contact Phone *</label>
+                    <input id="c-phone" placeholder="9123456789" maxlength="10" />
+                </div>
+                <div class="field">
+                    <label>Contact Email</label>
+                    <input id="c-email" type="email" placeholder="priya@gmail.com" />
+                </div>
+                <div class="field">
+                    <label>Relationship</label>
+                    <select id="c-relation">
+                        <option value="">Select...</option>
+                        <option>Wife</option><option>Husband</option>
+                        <option>Father</option><option>Mother</option>
+                        <option>Brother</option><option>Sister</option>
+                        <option>Friend</option><option>Doctor</option><option>Colleague</option>
+                    </select>
+                </div>
+            </div>
+            <div class="btn-row">
+                <button class="btn btn-primary" onclick="addContact()">Add Contact</button>
+                <button class="btn btn-amber" onclick="getContacts()">View Contacts</button>
+            </div>
+            <div class="response-panel" id="c-response">
+                <div class="response-label">API Response</div>
+                <div class="response-body" id="c-response-body"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================== TAB 3: LOCATION ======================== -->
+    <div id="tab-location" class="tab-content">
+        <div class="card">
+            <div class="card-title">Update GPS Location</div>
+            <div class="info-box">
+                In the real app, the mobile sends location every 5 seconds automatically. Here you can send it manually. This location is attached to accident alerts.
+            </div>
+            <div class="form-grid cols-3">
+                <div class="field">
+                    <label>Driver ID *</label>
+                    <input id="l-driver-id" placeholder="1" type="number" />
+                </div>
+                <div class="field">
+                    <label>Device ID *</label>
+                    <input id="l-device-id" placeholder="MOBILE-001" />
+                </div>
+                <div class="field">
+                    <label>Speed (km/h)</label>
+                    <input id="l-speed" placeholder="45.5" type="number" />
+                </div>
+                <div class="field">
+                    <label>Latitude *</label>
+                    <input id="l-lat" placeholder="19.8762" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Longitude *</label>
+                    <input id="l-lon" placeholder="75.3433" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Altitude (m)</label>
+                    <input id="l-alt" placeholder="563.0" type="number" />
+                </div>
+                <div class="field full">
+                    <label>Address</label>
+                    <input id="l-address" placeholder="Jalna Road, Aurangabad, Maharashtra" />
+                </div>
+            </div>
+            <div class="btn-row">
+                <button class="btn btn-primary" onclick="updateLocation()">Send Location</button>
+                <button class="btn btn-amber" onclick="useAurangabad()">Use Sample Location (Aurangabad)</button>
+            </div>
+            <div class="response-panel" id="l-response">
+                <div class="response-label">API Response</div>
+                <div class="response-body" id="l-response-body"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================== TAB 4: ACCIDENT ======================== -->
+    <div id="tab-accident" class="tab-content">
+
+        <!-- FLOW INDICATOR -->
+        <div class="flow">
+            <div class="flow-step done" id="flow-1">1. Accident Detected</div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-step" id="flow-2">2. Severity Check</div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-step" id="flow-3">3. Ask Driver</div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-step" id="flow-4">4. Alert Sent</div>
+        </div>
+
+        <!-- REPORT ACCIDENT -->
+        <div class="card">
+            <div class="card-title">Report Accident (Sensor Data)</div>
+
+            <div style="margin-bottom:16px;">
+                <p style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">Select severity to auto-fill sensor values:</p>
+                <div class="severity-selector">
+                    <button class="severity-btn low" onclick="fillSeverity('low', this)">LOW (impact 3.5)</button>
+                    <button class="severity-btn medium" onclick="fillSeverity('medium', this)">MEDIUM (impact 10.2)</button>
+                    <button class="severity-btn high selected" onclick="fillSeverity('high', this)">HIGH (impact 18.6)</button>
+                </div>
+            </div>
+
+            <div class="form-grid cols-3">
+                <div class="field">
+                    <label>Driver ID *</label>
+                    <input id="a-driver-id" placeholder="1" type="number" />
+                </div>
+                <div class="field">
+                    <label>Impact Magnitude *</label>
+                    <input id="a-impact" placeholder="18.6" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Severity Preview</label>
+                    <input id="a-severity-display" readonly style="background:#f1efe8;font-weight:600;" />
+                </div>
+                <div class="field">
+                    <label>Accel X (m/s²)</label>
+                    <input id="a-ax" placeholder="8.5" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Accel Y (m/s²)</label>
+                    <input id="a-ay" placeholder="-12.3" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Accel Z (m/s²)</label>
+                    <input id="a-az" placeholder="9.8" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Gyro X</label>
+                    <input id="a-gx" placeholder="2.3" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Gyro Y</label>
+                    <input id="a-gy" placeholder="-1.8" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Gyro Z</label>
+                    <input id="a-gz" placeholder="3.1" type="number" step="any" />
+                </div>
+                <div class="field">
+                    <label>Latitude *</label>
+                    <input id="a-lat" placeholder="19.8762" type="number" step="any" value="19.8762" />
+                </div>
+                <div class="field">
+                    <label>Longitude *</label>
+                    <input id="a-lon" placeholder="75.3433" type="number" step="any" value="75.3433" />
+                </div>
+                <div class="field">
+                    <label>Address</label>
+                    <input id="a-address" placeholder="Jalna Road, Aurangabad" value="Jalna Road, Aurangabad, MH" />
+                </div>
+            </div>
+            <div class="btn-row">
+                <button class="btn btn-danger" onclick="reportAccident()">
+                    <span id="a-spinner" style="display:none" class="spinner"></span>
+                    🚨 Report Accident
+                </button>
+            </div>
+            <div class="response-panel" id="a-response">
+                <div class="response-label">API Response</div>
+                <div class="response-body" id="a-response-body"></div>
+            </div>
+        </div>
+
+        <!-- DRIVER RESPONSE -->
+        <div class="card">
+            <div class="card-title">Driver "Are You OK?" Response</div>
+            <div class="warn-box">
+                After a LOW/MEDIUM accident is reported, the system waits for the driver to respond. Use this panel to simulate the driver's answer. Send up to 3 times — on the 3rd "No" or no-response, ambulance is called.
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label>Accident ID (from above response)</label>
+                    <input id="r-accident-id" placeholder="1" type="number" />
+                </div>
+                <div class="field">
+                    <label>Attempt Number</label>
+                    <input id="r-attempt" value="1" readonly style="background:var(--gray-light)" />
+                </div>
+            </div>
+            <div class="confirm-btns">
+                <button class="btn btn-success" onclick="driverRespond(true)">
+                    ✅ I AM OK — No ambulance needed
+                </button>
+                <button class="btn btn-danger" onclick="driverRespond(false)">
+                    ❌ I NEED HELP — Call ambulance
+                </button>
+            </div>
+            <div class="response-panel" id="r-response">
+                <div class="response-label">API Response</div>
+                <div class="response-body" id="r-response-body"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ======================== TAB 5: HISTORY ======================== -->
+    <div id="tab-history" class="tab-content">
+        <div class="card">
+            <div class="card-title">Accident History</div>
+            <div class="form-grid">
+                <div class="field">
+                    <label>Driver ID</label>
+                    <input id="h-driver-id" placeholder="1 (leave empty for all)" type="number" />
+                </div>
+            </div>
+            <div class="btn-row">
+                <button class="btn btn-primary" onclick="loadHistory()">Load History</button>
+                <button class="btn btn-amber" onclick="loadUnresolved()">View Unresolved</button>
+                <button class="btn btn-danger" onclick="loadConfirmed()">View Alert Sent</button>
+            </div>
+            <div id="history-table" style="margin-top: 20px;"></div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    let BASE_URL = 'http://localhost:8081';
+    let driverResponseAttempt = 1;
+
+    function saveBaseUrl() {
+      BASE_URL = document.getElementById('base-url').value.replace(/\/$/, '');
+      document.getElementById('api-url-display').textContent = BASE_URL.replace('http://', '');
+      const s = document.getElementById('url-saved');
+      s.style.display = 'inline'; setTimeout(() => s.style.display = 'none', 2000);
+    }
+
+    function showTab(name) {
+      document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      event.target.classList.add('active');
+    }
+
+    function showResponse(panelId, bodyId, data, isError) {
+      const panel = document.getElementById(panelId);
+      const body = document.getElementById(bodyId);
+      panel.classList.add('visible');
+      body.className = 'response-body' + (isError ? ' error' : '');
+      body.textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function apiCall(method, path, body, loadingSpinnerId) {
+      if (loadingSpinnerId) document.getElementById(loadingSpinnerId).style.display = 'inline-block';
+      try {
+        const opts = { method, headers: { 'Content-Type': 'application/json' } };
+        if (body) opts.body = JSON.stringify(body);
+        const res = await fetch(BASE_URL + path, opts);
+        const data = await res.json();
+        return { data, ok: res.ok };
+      } catch(e) {
+        return { data: { error: 'Cannot connect to backend. Is Spring Boot running on ' + BASE_URL + '?' }, ok: false };
+      } finally {
+        if (loadingSpinnerId) document.getElementById(loadingSpinnerId).style.display = 'none';
+      }
+    }
+
+    function val(id) { return document.getElementById(id).value.trim(); }
+    function numVal(id) { const v = val(id); return v ? parseFloat(v) : null; }
+
+    // ---- REGISTER DRIVER ----
+    async function registerDriver() {
+      if (!val('d-name') || !val('d-email') || !val('d-phone') || !val('d-device')) {
+        return alert('Please fill all required fields (Name, Email, Phone, Device ID)');
+      }
+      const body = {
+        name: val('d-name'), email: val('d-email'),
+        phone: val('d-phone'), deviceId: val('d-device'),
+        vehicleNumber: val('d-vehicle') || null,
+        bloodGroup: val('d-blood') || null
+      };
+      const { data, ok } = await apiCall('POST', '/api/driver/register', body, 'd-spinner');
+      showResponse('d-response', 'd-response-body', data, !ok);
+      if (ok && data.data && data.data.id) {
+        const box = document.getElementById('driver-id-box');
+        box.style.display = 'block';
+        document.getElementById('driver-id-value').textContent = 'Driver ID: ' + data.data.id;
+        document.getElementById('c-driver-id').value = data.data.id;
+        document.getElementById('l-driver-id').value = data.data.id;
+        document.getElementById('l-device-id').value = val('d-device');
+        document.getElementById('a-driver-id').value = data.data.id;
+        document.getElementById('h-driver-id').value = data.data.id;
+      }
+    }
+
+    // ---- ADD CONTACT ----
+    async function addContact() {
+      if (!val('c-driver-id') || !val('c-name') || !val('c-phone')) {
+        return alert('Driver ID, Contact Name and Phone are required');
+      }
+      const body = {
+        driverId: parseInt(val('c-driver-id')),
+        contactName: val('c-name'), contactPhone: val('c-phone'),
+        contactEmail: val('c-email') || null,
+        relationship: val('c-relation') || null,
+        priority: parseInt(val('c-priority')) || 1
+      };
+      const { data, ok } = await apiCall('POST', '/api/contact/add', body);
+      showResponse('c-response', 'c-response-body', data, !ok);
+    }
+
+    async function getContacts() {
+      const id = val('c-driver-id');
+      if (!id) return alert('Enter a Driver ID first');
+      const { data, ok } = await apiCall('GET', '/api/contact/driver/' + id);
+      showResponse('c-response', 'c-response-body', data, !ok);
+    }
+
+    // ---- LOCATION ----
+    function useAurangabad() {
+      document.getElementById('l-lat').value = '19.8762';
+      document.getElementById('l-lon').value = '75.3433';
+      document.getElementById('l-alt').value = '563';
+      document.getElementById('l-speed').value = '45.5';
+      document.getElementById('l-address').value = 'Jalna Road, Aurangabad, Maharashtra';
+    }
+
+    async function updateLocation() {
+      if (!val('l-driver-id') || !val('l-lat') || !val('l-lon') || !val('l-device-id')) {
+        return alert('Driver ID, Latitude, Longitude and Device ID are required');
+      }
+      const body = {
+        driverId: parseInt(val('l-driver-id')),
+        latitude: numVal('l-lat'), longitude: numVal('l-lon'),
+        altitude: numVal('l-alt'), speedKmh: numVal('l-speed'),
+        address: val('l-address') || null,
+        deviceId: val('l-device-id')
+      };
+      const { data, ok } = await apiCall('POST', '/api/location/update', body);
+      showResponse('l-response', 'l-response-body', data, !ok);
+    }
+
+    // ---- SEVERITY FILL ----
+    function fillSeverity(level, btn) {
+      document.querySelectorAll('.severity-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      const presets = {
+        low:    { impact: 3.5,  ax: 1.5,  ay: -3.2, az: 2.8, gx: 0.1, gy: -0.3, gz: 0.2 },
+        medium: { impact: 10.2, ax: 4.5,  ay: -8.1, az: 5.2, gx: 1.1, gy: -0.9, gz: 0.7 },
+        high:   { impact: 18.6, ax: 8.5,  ay: -12.3,az: 9.8, gx: 2.3, gy: -1.8, gz: 3.1 }
+      };
+      const p = presets[level];
+      document.getElementById('a-impact').value = p.impact;
+      document.getElementById('a-ax').value = p.ax;
+      document.getElementById('a-ay').value = p.ay;
+      document.getElementById('a-az').value = p.az;
+      document.getElementById('a-gx').value = p.gx;
+      document.getElementById('a-gy').value = p.gy;
+      document.getElementById('a-gz').value = p.gz;
+      const labels = { low: 'LOW (< 5)', medium: 'MEDIUM (5–15)', high: 'HIGH (> 15)' };
+      document.getElementById('a-severity-display').value = labels[level];
+    }
+
+    // ---- REPORT ACCIDENT ----
+    async function reportAccident() {
+      if (!val('a-driver-id') || !val('a-impact')) {
+        return alert('Driver ID and Impact Magnitude are required');
+      }
+      const body = {
+        driverId: parseInt(val('a-driver-id')),
+        impactMagnitude: numVal('a-impact'),
+        accelerometerX: numVal('a-ax'), accelerometerY: numVal('a-ay'), accelerometerZ: numVal('a-az'),
+        gyroscopeX: numVal('a-gx'), gyroscopeY: numVal('a-gy'), gyroscopeZ: numVal('a-gz'),
+        latitude: numVal('a-lat') || 19.8762,
+        longitude: numVal('a-lon') || 75.3433,
+        locationAddress: val('a-address') || null
+      };
+      const { data, ok } = await apiCall('POST', '/api/accident/report', body, 'a-spinner');
+      showResponse('a-response', 'a-response-body', data, !ok);
+
+      if (ok && data.data) {
+        const accId = data.data.id;
+        document.getElementById('r-accident-id').value = accId;
+        driverResponseAttempt = 1;
+        document.getElementById('r-attempt').value = 1;
+
+        // Update flow diagram
+        document.getElementById('flow-2').classList.add('active');
+        const status = data.data.status;
+        if (status === 'CONFIRMING') {
+          document.getElementById('flow-3').classList.add('active');
+        } else if (status === 'ALERT_SENT') {
+          document.getElementById('flow-3').classList.add('done');
+          document.getElementById('flow-4').classList.add('active');
+        }
+      }
+    }
+
+    // ---- DRIVER RESPOND ----
+    async function driverRespond(isOk) {
+      const accId = val('r-accident-id');
+      if (!accId) return alert('Enter the Accident ID from the accident report response above');
+      const body = { accidentId: parseInt(accId), driverIsOk: isOk };
+      const { data, ok } = await apiCall('POST', '/api/accident/respond', body);
+      showResponse('r-response', 'r-response-body', data, !ok);
+
+      if (ok && data.data) {
+        const status = data.data.status;
+        if (status === 'DRIVER_OK') {
+          document.getElementById('flow-3').classList.add('done');
+          document.getElementById('flow-4').classList.remove('active');
+          document.getElementById('flow-4').textContent = '4. Info Alert Sent';
+          document.getElementById('flow-4').classList.add('done');
+        } else if (status === 'ALERT_SENT') {
+          document.getElementById('flow-3').classList.add('done');
+          document.getElementById('flow-4').classList.add('active');
+        }
+        if (status === 'CONFIRMING') {
+          driverResponseAttempt++;
+          document.getElementById('r-attempt').value = driverResponseAttempt;
+        }
+      }
+    }
+
+    // ---- HISTORY ----
+    async function loadHistory() {
+      const dId = val('h-driver-id');
+      const path = dId ? '/api/accident/history?driverId=' + dId : '/api/accident/all';
+      const { data, ok } = await apiCall('GET', path);
+      renderHistoryTable(data, ok);
+    }
+    async function loadUnresolved() {
+      const { data, ok } = await apiCall('GET', '/api/accident/unresolved');
+      renderHistoryTable(data, ok);
+    }
+    async function loadConfirmed() {
+      const { data, ok } = await apiCall('GET', '/api/accident/confirmed');
+      renderHistoryTable(data, ok);
+    }
+
+    function statusBadge(status) {
+      const map = {
+        DETECTED:   ['badge-blue', 'Detected'],
+        CONFIRMING: ['badge-amber', 'Confirming'],
+        CONFIRMED:  ['badge-danger', 'Confirmed'],
+        DRIVER_OK:  ['badge-success', 'Driver OK'],
+        ALERT_SENT: ['badge-danger', '🚨 Alert Sent'],
+        CANCELLED:  ['badge-gray', 'Cancelled']
+      };
+      const [cls, label] = map[status] || ['badge-gray', status];
+      return `<span class="badge ${cls}">${label}</span>`;
+    }
+
+    function severityBadge(sev) {
+      const map = { LOW: 'badge-amber', MEDIUM: 'badge-amber', HIGH: 'badge-danger' };
+      return `<span class="badge ${map[sev] || 'badge-gray'}">${sev}</span>`;
+    }
+
+    function renderHistoryTable(data, ok) {
+      const wrap = document.getElementById('history-table');
+      if (!ok || !data.data || !Array.isArray(data.data)) {
+        wrap.innerHTML = `<div class="warn-box">${JSON.stringify(data)}</div>`;
+        return;
+      }
+      const accidents = data.data;
+      if (accidents.length === 0) {
+        wrap.innerHTML = '<div class="info-box">No accident records found.</div>';
+        return;
+      }
+      const rows = accidents.map(a => `
+        <tr>
+          <td style="font-family:'JetBrains Mono',monospace;font-weight:500">#${a.id}</td>
+          <td>${severityBadge(a.severity)}</td>
+          <td>${statusBadge(a.status)}</td>
+          <td style="font-family:'JetBrains Mono',monospace">${a.impactMagnitude?.toFixed(1)}</td>
+          <td>${a.confirmationAttempts || 0}</td>
+          <td>${a.alertSent ? '<span class="badge badge-danger">Yes</span>' : '<span class="badge badge-gray">No</span>'}</td>
+          <td style="font-size:12px;color:var(--text-muted)">${a.detectedAt ? a.detectedAt.replace('T',' ').substring(0,19) : '-'}</td>
+        </tr>
+      `).join('');
+      wrap.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>ID</th><th>Severity</th><th>Status</th><th>Impact</th><th>Attempts</th><th>Alert Sent</th><th>Detected At</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <p style="font-size:12px;color:var(--text-muted);margin-top:10px">${accidents.length} record(s) found</p>
+      `;
+    }
+
+    function clearForm(type) {
+      ['d-name','d-email','d-phone','d-device','d-vehicle','d-blood'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el.tagName === 'SELECT') el.selectedIndex = 0;
+        else el.value = '';
+      });
+      document.getElementById('driver-id-box').style.display = 'none';
+      document.getElementById('d-response').classList.remove('visible');
+    }
+
+    // Init: auto-fill high severity on load
+    fillSeverity('high', document.querySelector('.severity-btn.high'));
+</script>
+</body>
+</html>
