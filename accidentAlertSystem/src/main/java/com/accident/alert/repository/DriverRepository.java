@@ -20,4 +20,16 @@ public interface DriverRepository extends JpaRepository<Driver, Long> {
     boolean existsByPhone(String phone);
 
     boolean existsByDeviceId(String deviceId);
+
+    /**
+     * Whether {@code phone} already belongs to a driver other than {@code id}.
+     *
+     * <p>Exists for the profile update path. {@code phone} is
+     * {@code unique = true} on the entity, so a driver saving their own
+     * unchanged number must not collide with themselves - which is exactly
+     * what {@code existsByPhone} alone would report. Excluding the caller's
+     * row is what separates "somebody else has this number" from "this is
+     * still my number".
+     */
+    boolean existsByPhoneAndIdNot(String phone, Long id);
 }

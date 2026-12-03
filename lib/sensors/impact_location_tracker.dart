@@ -43,17 +43,37 @@ class ImpactLocationTracker {
   /// The app's location service, which caches the last good fix.
   final LocationService locationService;
 
+  /// Called once a new fix has been stored, from whichever path obtained it.
+  ///
+  /// A callback rather than a `ChangeNotifier` because there is exactly one
+  /// subscriber and it wants the event, not a rebuild. It exists because a fix
+  /// can arrive by three routes - the poll timer, an explicit [refresh], and the
+  /// post-impact sample - and an accident recorded before the first fix has to
+  /// pick up any of them. Hooking only the explicit refresh missed the poll,
+  /// which is the route nearly every real fix takes.
+  ///
+  /// Mutable so `AccidentDetectionService` can attach it after construction,
+  /// which is the point at which it has an impact the fix could belong to.
+  void Function()? onFixTaken;
+
   final Duration _pollInterval;
   final Duration _postImpactWindow;
 
   Timer? _pollTimer;
 
-  /// Whether a fix is already being taken.
+  /// The fix currently being taken, if any.
   ///
   /// A fix can take up to `AppConfig.locationFixTimeout` to fail, which is
   /// longer than the poll interval, so without this guard a failing GPS would
   /// stack up overlapping attempts for the whole session.
-  bool _isSampling = false;
+  ///
+  /// It holds the attempt rather than a bare flag so a second caller *joins* it
+  /// instead of returning as though a fix had just been taken. A plain flag made
+  /// "wait until there is a fix" impossible to express: the confirmation flow
+  /// asks for a fix the instant an accident is detected, the poll may already be
+  /// taking one, and the second call would return before that fix existed - so a
+  /// report could go out without coordinates that were about to arrive.
+  Future<void>? _inFlightFix;
 
   /// Bumped whenever polling stops, so a post-impact sample that was already
   /// waiting cannot land in a session that has moved on.
@@ -102,22 +122,68 @@ class ImpactLocationTracker {
   /// Stops polling and invalidates anything in flight.
   void dispose() => stop();
 
+  /// Waits until a fix exists, taking up to [attempts] attempts.
+  ///
+  /// This is the one call the confirmation flow makes when it needs a position
+  /// *now*. [refresh] alone is not enough for that, and the reason is the join
+  /// above: an attempt started earlier may already have failed, and awaiting it
+  /// returns immediately with no fix even though a fresh attempt would have
+  /// succeeded - which is exactly the case of GPS coming good during the
+  /// countdown. So this awaits any in-flight attempt and then, if there is still
+  /// no fix, tries again.
+  ///
+  /// Deterministic and bounded: [attempts] caps the work, so a device with no
+  /// GPS costs a known number of failed attempts rather than a loop against the
+  /// clock. The caller is still expected to bound the whole thing (see
+  /// `AccidentConfirmationController`), because a single attempt can itself take
+  /// up to `AppConfig.locationFixTimeout`.
+  ///
+  /// Leaves [latestFix] untouched when nothing can be obtained, so a failed
+  /// retry never discards a good older fix.
+  Future<void> waitForFix({int attempts = 2}) async {
+    final int tries = attempts < 1 ? 1 : attempts;
+
+    for (int attempt = 0; attempt < tries; attempt++) {
+      final Future<void>? inFlight = _inFlightFix;
+
+      if (inFlight != null) {
+        await inFlight;
+      } else {
+        await refresh();
+      }
+
+      if (_latestFix != null) {
+        return;
+      }
+    }
+  }
+
   /// Takes one fix now, if one can be taken.
   ///
   /// Silently does nothing when it cannot: a failed fix leaves [latestFix]
   /// pointing at the last good one, and never replaces it with nothing.
-  Future<void> refresh() async {
-    if (_isSampling) {
-      return;
+  Future<void> refresh() {
+    final Future<void>? inFlight = _inFlightFix;
+
+    if (inFlight != null) {
+      // Someone is already taking a fix. Await theirs rather than starting a
+      // second one, so a caller that says "I need a position now" gets an answer
+      // about a fix that exists rather than one that was merely started.
+      return inFlight;
     }
 
-    _isSampling = true;
+    final Future<void> attempt = _takeFixOrNull().then((_) {});
 
-    try {
-      await _takeFixOrNull();
-    } finally {
-      _isSampling = false;
-    }
+    _inFlightFix = attempt;
+
+    return attempt.whenComplete(() {
+      // Cleared only if this attempt is still the current one: a fix that
+      // arrived, completed and was replaced before this ran must not null out
+      // its successor.
+      if (identical(_inFlightFix, attempt)) {
+        _inFlightFix = null;
+      }
+    });
   }
 
   /// Waits [AppConfig.postImpactSpeedWindow], then returns the vehicle's speed.
@@ -143,10 +209,19 @@ class ImpactLocationTracker {
   }
 
   /// Takes one fix, storing it on success and returning null on any failure.
+  ///
+  /// Every route to a fix funnels through here - the poll, an explicit
+  /// [refresh], and the post-impact sample - which is what makes [onFixTaken] a
+  /// single reliable place to announce one.
   Future<LocationSample?> _takeFixOrNull() async {
     try {
       final LocationSample fix = await locationService.takeFix();
       _latestFix = fix;
+
+      // Announced only once the fix is stored, so a listener reading
+      // [latestFix] sees the new value rather than the previous one.
+      onFixTaken?.call();
+
       return fix;
     } on LocationUnavailableException {
       // The expected failure: no permission, no services, or no fix. Not an

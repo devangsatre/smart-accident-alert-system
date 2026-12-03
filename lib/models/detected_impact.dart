@@ -10,16 +10,12 @@ import 'rotation_sample.dart';
 /// emergency alert, and the layer that builds it has no HTTP client to send one
 /// with - deliberately. The confirmation flow ("Are you OK?", the countdown,
 /// the escalation to SMS and an ambulance call) belongs to the phase that
-/// reports the accident, and the backend owns the decision. A detection layer
-/// able to dial an ambulance by itself would be one bug away from dialling it
-/// for a dropped phone, and ANALYSIS.md finding F1 shows the report path
-/// already dispatches alerts before it reports success - so that path needs an
-/// idempotency key before any client is allowed to trigger it.
+/// reports the accident, and the backend owns the decision.
 ///
-/// The signals a report will eventually carry are gathered here, in the
-/// backend's own vocabulary (`AccidentReportRequest` and the false-positive
-/// columns on `Accident`): the raw triples, the magnitude, the severity, the
-/// free-fall flag, and the two GPS speeds.
+/// The signals a report carries are gathered here, in the backend's own
+/// vocabulary (`AccidentReportRequest` and the false-positive columns on
+/// `Accident`): the raw triples, the magnitude, the severity, the free-fall
+/// flag, and the two GPS speeds.
 class DetectedImpact {
   const DetectedImpact({
     required this.accelerometer,
@@ -31,6 +27,7 @@ class DetectedImpact {
     this.location,
     this.preImpactSpeedKmh,
     this.postImpactSpeedKmh,
+    this.isSimulated = false,
   });
 
   /// The accelerometer reading that was accepted as the impact.
@@ -75,11 +72,22 @@ class DetectedImpact {
   /// Null until the post-impact fix arrives; see [withPostImpactSpeed].
   final double? postImpactSpeedKmh;
 
+  /// Whether this impact came from the screen's simulation buttons rather than
+  /// a real sensor reading.
+  ///
+  /// Load-bearing for safety, not for diagnostics. A simulated impact runs
+  /// through the real detector, so its numbers are indistinguishable from a
+  /// real one - which is exactly why it needs a separate flag. The confirmation
+  /// flow refuses to auto-dispatch for a simulated impact, so a developer
+  /// pressing "Simulate high impact" on a desk cannot cause an ambulance call.
+  /// The flag is carried through both enrichments, so a simulated record cannot
+  /// lose it on the way to the screen.
+  final bool isSimulated;
+
   /// The false-accident verdict for these signals.
   ///
   /// Derived rather than stored, so it cannot go stale: the post-impact speed
-  /// arrives after the impact does, and the score has to change with it. Every
-  /// reader therefore sees an assessment consistent with the fields above it.
+  /// arrives after the impact does, and the score has to change with it.
   FalsePositiveAssessment get falsePositive => FalsePositiveAssessment.evaluate(
     freeFallDetected: freeFallDetected,
     preImpactSpeedKmh: preImpactSpeedKmh,
@@ -103,9 +111,8 @@ class DetectedImpact {
   /// Returns a copy carrying the GPS context known at detection time.
   ///
   /// Called once, immediately after the detector accepts an impact, to attach
-  /// what the location service already knows. [hasLocation] and the speed can
-  /// each still be null, because a missing GPS fix is normal rather than an
-  /// error.
+  /// what the location service already knows. [location] and the speed can each
+  /// still be null, because a missing GPS fix is normal rather than an error.
   DetectedImpact withLocationContext({
     required LocationSample? location,
     required double? preImpactSpeedKmh,
@@ -120,6 +127,7 @@ class DetectedImpact {
       location: location,
       preImpactSpeedKmh: preImpactSpeedKmh,
       postImpactSpeedKmh: postImpactSpeedKmh,
+      isSimulated: isSimulated,
     );
   }
 
@@ -127,8 +135,8 @@ class DetectedImpact {
   ///
   /// The second and final enrichment. [postImpactSpeedKmh] may itself be null
   /// when the post-impact fix could not be taken, in which case the third
-  /// false-positive signal simply never fires - which is the correct, honest
-  /// outcome, and is what the backend does with a null speed too.
+  /// false-positive signal never fires - the correct, honest outcome, and what
+  /// the backend does with a null speed too.
   DetectedImpact withPostImpactSpeed(double? postImpactSpeedKmh) {
     return DetectedImpact(
       accelerometer: accelerometer,
@@ -140,11 +148,32 @@ class DetectedImpact {
       location: location,
       preImpactSpeedKmh: preImpactSpeedKmh,
       postImpactSpeedKmh: postImpactSpeedKmh,
+      isSimulated: isSimulated,
+    );
+  }
+
+  /// Returns a copy marked as simulated, or as real when [simulated] is false.
+  ///
+  /// Applied once, by `AccidentDetectionService`, at the boundary between the
+  /// simulation buttons and the real detector, so a caller cannot forget it.
+  DetectedImpact asSimulated({bool simulated = true}) {
+    return DetectedImpact(
+      accelerometer: accelerometer,
+      impactMagnitudeG: impactMagnitudeG,
+      severity: severity,
+      freeFallDetected: freeFallDetected,
+      detectedAt: detectedAt,
+      gyroscope: gyroscope,
+      location: location,
+      preImpactSpeedKmh: preImpactSpeedKmh,
+      postImpactSpeedKmh: postImpactSpeedKmh,
+      isSimulated: simulated,
     );
   }
 
   @override
   String toString() =>
       'DetectedImpact(${severity.wireName}, $formattedMagnitudeG, '
-      'freeFall: $freeFallDetected, at: $detectedAt)';
+      'freeFall: $freeFallDetected, simulated: $isSimulated, '
+      'at: $detectedAt)';
 }

@@ -115,7 +115,10 @@ class AccidentDetector {
   ///
   /// The order of the checks below is significant and is commented where it
   /// matters.
-  DetectedImpact? acceptImpactSample(ImpactSample sample) {
+  DetectedImpact? acceptImpactSample(
+    ImpactSample sample, {
+    bool isSimulated = false,
+  }) {
     // A stopped detector consumes nothing. This is the guard that makes
     // "monitoring off" mean genuinely off rather than merely hidden.
     if (_state == DetectionState.stopped) {
@@ -128,7 +131,11 @@ class AccidentDetector {
     _trackFreeFall(sample, now, step);
     _expireFreeFallLatch(now);
 
-    final DetectedImpact? impact = _tryAcceptImpact(sample, now);
+    final DetectedImpact? impact = _tryAcceptImpact(
+      sample,
+      now,
+      isSimulated: isSimulated,
+    );
 
     // Recompute the state only when no impact was accepted: an accepted impact
     // has already moved the detector into cooldown, and overwriting that here
@@ -204,7 +211,11 @@ class AccidentDetector {
 
   /// Accepts the sample as an impact when it is strong enough and not in
   /// cooldown.
-  DetectedImpact? _tryAcceptImpact(ImpactSample sample, DateTime now) {
+  DetectedImpact? _tryAcceptImpact(
+    ImpactSample sample,
+    DateTime now, {
+    bool isSimulated = false,
+  }) {
     if (!sample.isAtOrAboveG(AppConfig.impactTriggerThresholdG)) {
       return null;
     }
@@ -237,6 +248,10 @@ class AccidentDetector {
       freeFallDetected: freeFallDetected,
       detectedAt: now,
       gyroscope: _latestRotation,
+      // Carried from the caller rather than inferred: the numbers can never
+      // distinguish a simulated spike from a real one, and the confirmation
+      // flow relies on this flag to avoid raising a real alert for a test.
+      isSimulated: isSimulated,
     );
   }
 

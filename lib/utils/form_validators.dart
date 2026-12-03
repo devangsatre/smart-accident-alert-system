@@ -122,5 +122,56 @@ class FormValidators {
     return null;
   }
 
+  /// Vehicle registration number on the profile. Optional.
+  ///
+  /// Mirrors `@Size(max = 32)` on `DriverProfileUpdateRequest.vehicleNumber`.
+  /// No shape rule is enforced because registration formats differ by country,
+  /// and rejecting a valid foreign plate would leave the driver unable to save
+  /// the rest of their profile. Blank means "clear it".
+  static String? vehicleNumber(String? value) {
+    if (_isBlank(value)) {
+      return null;
+    }
+    if (value!.trim().length > maximumVehicleNumberLength) {
+      return 'Use $maximumVehicleNumberLength characters or fewer.';
+    }
+    return null;
+  }
+
+  /// Blood group. Optional, but must be one the backend accepts.
+  ///
+  /// Mirrors `@Pattern(regexp = "^(A|B|AB|O)[+-]$")` on
+  /// `DriverProfileUpdateRequest.bloodGroup`. Checked here as well so a typo is
+  /// reported against the field rather than coming back as a 400 on save;
+  /// blank is allowed because it means "clear it".
+  static String? bloodGroup(String? value) {
+    if (_isBlank(value)) {
+      return null;
+    }
+    if (!_bloodGroupPattern.hasMatch(value!.trim())) {
+      return 'Choose A+, A-, B+, B-, AB+, AB-, O+ or O-.';
+    }
+    return null;
+  }
+
+  /// The eight groups `@Pattern(regexp = "^(A|B|AB|O)[+-]$")` accepts, in the
+  /// order the edit form offers them.
+  static const List<String> bloodGroups = <String>[
+    'A+',
+    'A-',
+    'B+',
+    'B-',
+    'AB+',
+    'AB-',
+    'O+',
+    'O-',
+  ];
+
+  /// Matches `@Size(max = 32)` on `DriverProfileUpdateRequest.vehicleNumber`.
+  static const int maximumVehicleNumberLength = 32;
+
+  /// Matches `@Pattern(regexp = "^(A|B|AB|O)[+-]$")` on the backend.
+  static final RegExp _bloodGroupPattern = RegExp(r'^(A|B|AB|O)[+-]$');
+
   static bool _isBlank(String? value) => value == null || value.trim().isEmpty;
 }

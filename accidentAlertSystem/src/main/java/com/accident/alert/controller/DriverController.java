@@ -1,6 +1,8 @@
 package com.accident.alert.controller;
 
 import com.accident.alert.dto.ApiResponse;
+import com.accident.alert.dto.DriverProfileResponse;
+import com.accident.alert.dto.DriverProfileUpdateRequest;
 import com.accident.alert.dto.DriverRegisterRequest;
 import com.accident.alert.entity.Driver;
 import com.accident.alert.security.OwnershipGuard;
@@ -129,6 +131,59 @@ public class DriverController {
 
         Driver updated = driverService.updateDriver(id, request);
         return ResponseEntity.ok(ApiResponse.success("Driver updated successfully", updated));
+    }
+
+    /**
+     * GET /api/driver/me
+     * The signed-in driver's own profile.
+     *
+     * <h2>Why there is no id in the path</h2>
+     *
+     * ANALYSIS.md F5: every other driver endpoint takes an id, and each one has
+     * to remember to call {@code ownershipGuard} before using it. A profile is
+     * a name, an email address and a phone number, so a single forgotten check
+     * would turn this into a way to read any driver's contact details. Taking
+     * the id from the token instead means there is no id to forget about: the
+     * only record this can return is the caller's, by construction.
+     *
+     * <p>Answers 401 through the security chain when no token is presented, and
+     * 404 when the token's driver no longer exists.
+     */
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<DriverProfileResponse>> getMyProfile() {
+        Long actingDriverId = ownershipGuard.currentDriverId();
+        log.info("GET /api/driver/me → driver {}", actingDriverId);
+
+        DriverProfileResponse profile = driverService.getProfile(actingDriverId);
+        return ResponseEntity.ok(ApiResponse.success("Profile found", profile));
+    }
+
+    /**
+     * PUT /api/driver/me
+     * Replace the editable fields of the signed-in driver's own profile.
+     *
+     * <p>Same reasoning as {@link #getMyProfile()}: the id comes from the token,
+     * so a body naming another driver could not redirect the write even if it
+     * carried the field - which {@link DriverProfileUpdateRequest} does not have
+     * in the first place.
+     *
+     * <p>Returns the profile as stored rather than echoing the request, so the
+     * app shows what the server holds. 400 for a rejected field (blank name, a
+     * phone that is not 10 digits, an unrecognised blood group) and 409 when the
+     * phone number already belongs to somebody else.
+     */
+    @PutMapping("/me")
+    public ResponseEntity<ApiResponse<DriverProfileResponse>> updateMyProfile(
+            @Valid @RequestBody DriverProfileUpdateRequest request) {
+
+        Long actingDriverId = ownershipGuard.currentDriverId();
+        log.info("PUT /api/driver/me → driver {}", actingDriverId);
+
+        DriverProfileResponse updated =
+                driverService.updateProfile(actingDriverId, request);
+
+        return ResponseEntity.ok(
+                ApiResponse.success("Profile updated successfully", updated));
     }
 
     /**

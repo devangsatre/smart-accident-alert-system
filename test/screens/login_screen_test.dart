@@ -8,6 +8,7 @@ import 'package:accident_alert_app/app_services.dart';
 import 'package:accident_alert_app/screens/home_screen.dart';
 import 'package:accident_alert_app/screens/login_screen.dart';
 import 'package:accident_alert_app/screens/register_screen.dart';
+import 'package:accident_alert_app/sensors/alert_audio.dart';
 
 import '../helpers/auth_test_data.dart';
 
@@ -19,11 +20,15 @@ import '../helpers/auth_test_data.dart';
 buildHarness(Future<http.Response> Function(http.Request request) respond) {
   final List<http.Request> requests = <http.Request>[];
 
+  // The silent audio layer keeps a successful sign-in testable: landing on the
+  // dashboard mounts `AccidentPromptHost`, and the real TTS engine would leave
+  // a bounded timeout timer pending past the end of the test.
   final AppServices services = AppServices(
     httpClient: MockClient((http.Request request) {
       requests.add(request);
       return respond(request);
     }),
+    alertAudio: SilentAlertAudio(),
   );
 
   return (

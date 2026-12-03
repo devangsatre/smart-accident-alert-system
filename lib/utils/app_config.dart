@@ -199,6 +199,44 @@ class AppConfig {
   /// would read a speed the impact had not yet had time to change.
   static const Duration postImpactSpeedWindow = Duration(seconds: 3);
 
+  /// How often the confirmation countdown repaints.
+  ///
+  /// One second, because the driver is reading a number that must fall at the
+  /// rate a clock does. A faster tick would burn battery to animate a digit
+  /// that only changes once a second.
+  static const Duration confirmationTickInterval = Duration(seconds: 1);
+
+  /// The shortened confirmation window for a suspected phone drop.
+  ///
+  /// Mirrors `AccidentSeverityService.getRapidConfirmationTimeoutSeconds()`:
+  /// a HIGH impact that looks like a thrown phone gets one short prompt rather
+  /// than the full window, because waiting longer gains nothing. It is a
+  /// shortcut, never a cancellation - if nobody answers, the alert still goes.
+  static const Duration rapidConfirmationTimeout = Duration(seconds: 5);
+
+  /// How often the spoken prompt repeats while the countdown runs.
+  ///
+  /// The requirement is "repeat the prompt up to 3 times"; this is the spacing
+  /// between those repetitions. Five seconds is long enough for the sentence
+  /// to finish at a normal speaking rate.
+  static const Duration voicePromptInterval = Duration(seconds: 5);
+
+  /// How long NEED HELP may wait for a GPS fix the impact was missing.
+  ///
+  /// The question is never delayed for GPS - it appears with whatever fix is in
+  /// hand - but a fix that arrives during the countdown must still reach the
+  /// report, and a crash recorded before the first fix is the normal case, not
+  /// an edge case. At the moment the driver answers, the app therefore gives a
+  /// fix this long to land before deciding the impact has no position.
+  ///
+  /// Three seconds, and deliberately shorter than
+  /// [AppConfig.rapidConfirmationTimeout]: a driver who has just pressed NEED
+  /// HELP must not be left watching a spinner while the alarm has stopped, and
+  /// the GPS has already had the whole countdown to produce an answer. Waiting
+  /// longer would trade a real delay in raising the alert for a marginal chance
+  /// of a better coordinate.
+  static const Duration confirmationLocationGrace = Duration(seconds: 3);
+
   /// How often the live sensor readout is refreshed in the UI.
   ///
   /// The accelerometer is sampled at 50 Hz ([accelerometerSamplingPeriod]) and

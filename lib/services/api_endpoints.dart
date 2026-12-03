@@ -17,6 +17,17 @@ class ApiEndpoints {
   /// in `AuthController`. Do not "tidy" it.
   static const String register = '/api/driver/register';
 
+  /// `DriverController`, requires a token. The signed-in driver's own profile,
+  /// as a `DriverProfileResponse`.
+  ///
+  /// There is no id in the path, and that is the security property rather than
+  /// a tidy-up: every other driver endpoint takes an id from the caller and has
+  /// to remember to check it against the token (ANALYSIS.md F5). `/me` derives
+  /// the id from the token on the server, so there is nothing for this client
+  /// to pass and nothing it could pass wrongly. The same path answers PUT with
+  /// a `DriverProfileUpdateRequest` body to replace the editable fields.
+  static const String driverProfile = '/api/driver/me';
+
   /// `EmergencyContactController`, requires a token. Body
   /// `EmergencyContactRequest`, returns the created contact.
   static const String emergencyContactAdd = '/api/contact/add';
@@ -55,6 +66,42 @@ class ApiEndpoints {
   /// this endpoint therefore does not mean "nothing happened", and a retry can
   /// file a second accident and place a second ambulance call.
   static const String accidentReport = '/api/accident/report';
+
+  /// `AccidentController`, requires a token. Body `DriverResponseRequest`:
+  /// `{accidentId, response}`, where response is `OK`, `NEED_HELP` or
+  /// `TIMEOUT`.
+  ///
+  /// The answer to the "Are you OK?" prompt. Repeating it is safe in a way the
+  /// report above is not: `AccidentService.processDriverResponse` ignores a
+  /// response for an accident that has already left `CONFIRMING`, so a
+  /// duplicate cannot dispatch a second alert. The client still sends it once
+  /// per decision, because "the server would ignore it" is not a reason to
+  /// send it twice.
+  static const String accidentRespond = '/api/accident/respond';
+
+  /// `AccidentController`, requires a token. The signed-in driver's accident
+  /// history, newest first, as a list of `AccidentResponse`.
+  ///
+  /// The driver id is a **query parameter** here rather than a path segment,
+  /// which is the one asymmetry in this class. `AccidentController
+  /// .getAccidentHistory` reads it and hands it to
+  /// `OwnershipGuard.resolveDriver`, which refuses a request naming anybody
+  /// but the caller - so passing the session's own id is what makes this
+  /// return rows at all, and passing another driver's id is a 403 rather than
+  /// their history.
+  static String accidentHistory(int driverId) =>
+      '/api/accident/history?driverId=$driverId';
+
+  /// `AccidentController`, requires a token. One accident in full, as an
+  /// `AccidentResponse`.
+  ///
+  /// Not used by the history feature: the list endpoint already returns every
+  /// field of every row, so the detail screen renders what that one call
+  /// fetched instead of asking the server for the same values again. Spelled
+  /// here because the backend serves it, guarded by
+  /// `OwnershipGuard.requireAccident` (403 for another driver's accident, 404
+  /// for one that does not exist).
+  static String accident(int accidentId) => '/api/accident/$accidentId';
 
   /// `AccidentController`, requires a token. What the backend actually
   /// delivered for one accident: one entry per (channel, recipient) attempt,

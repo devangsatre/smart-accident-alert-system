@@ -5,16 +5,22 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:accident_alert_app/app_services.dart';
+import 'package:accident_alert_app/screens/accident_history_screen.dart';
 import 'package:accident_alert_app/screens/accident_monitor_screen.dart';
 import 'package:accident_alert_app/screens/emergency_contacts_screen.dart';
+import 'package:accident_alert_app/screens/feature_placeholder_screen.dart';
 import 'package:accident_alert_app/screens/home_screen.dart';
 import 'package:accident_alert_app/screens/location_screen.dart';
 import 'package:accident_alert_app/screens/login_screen.dart';
+import 'package:accident_alert_app/screens/profile_screen.dart';
+import 'package:accident_alert_app/sensors/alert_audio.dart';
 import 'package:accident_alert_app/sensors/location_source.dart';
 import 'package:accident_alert_app/utils/app_config.dart';
 
+import '../helpers/accident_test_data.dart';
 import '../helpers/auth_test_data.dart';
 import '../helpers/fake_location_source.dart';
+import '../helpers/profile_test_data.dart';
 
 /// Wraps the dashboard the way the login screen would.
 ///
@@ -27,11 +33,22 @@ Future<AppServices> _pumpHome(
   Future<http.Response> Function(http.Request request)? respond,
   LocationSource? locationSource,
 }) async {
+  // `alertAudio` is silent in every dashboard test on purpose. The dashboard is
+  // wrapped in `AccidentPromptHost`, whose disposal asks the audio layer to be
+  // quiet; against the real `flutter_tts` engine that request is bounded by a
+  // 1.5 s timeout timer, which outlives the widget tree and trips the
+  // framework's pending-timer check. `SilentAlertAudio` records the same calls
+  // without touching a platform channel - which is what `AppServices` documents
+  // it is for.
   final AppServices services = respond == null
-      ? AppServices(locationSource: locationSource)
+      ? AppServices(
+          locationSource: locationSource,
+          alertAudio: SilentAlertAudio(),
+        )
       : AppServices(
           httpClient: MockClient(respond),
           locationSource: locationSource,
+          alertAudio: SilentAlertAudio(),
         );
 
   await services.sessionStore.save(sampleSession());
@@ -114,20 +131,35 @@ void main() {
     expect(find.text('Profile'), findsOneWidget);
   });
 
-  testWidgets('a destination built in a later phase says so', (
-    WidgetTester tester,
-  ) async {
-    await _pumpHome(tester);
+  testWidgets(
+    'the profile entry point opens the real profile screen, not the placeholder',
+    (WidgetTester tester) async {
+      // Phase 5.4 replaced the last placeholder on this dashboard. The tile is
+      // what a driver actually taps, so the assertion has to start here: a
+      // correct `ProfileScreen` that nothing routed to would leave the
+      // placeholder as the only thing reachable.
+      await _pumpHome(
+        tester,
+        respond: (http.Request request) async =>
+            http.Response(driverProfileBody(), 200),
+      );
 
-    // Profile, not Accident monitoring: monitoring became a real screen in
-    // Phase 6, so it is no longer an example of a destination that has not
-    // been built. Profile still routes to the placeholder.
-    await tapInView(tester, find.text('Profile'));
-    await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Profile'));
+      await settleAfterNavigation(tester);
 
-    expect(find.text('Not built yet'), findsOneWidget);
-    expect(find.text('Planned for Phase 5'), findsOneWidget);
-  });
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      expect(find.byType(FeaturePlaceholderScreen), findsNothing);
+      expect(find.text('Not built yet'), findsNothing);
+
+      // The type alone is not enough: a screen that mounted but rendered a
+      // stand-in body would still pass the checks above. These two values come
+      // only from the record `GET /api/driver/me` returned, so seeing them
+      // proves the real profile rendered rather than whatever the session
+      // already held.
+      expect(find.text('9876543210'), findsOneWidget);
+      expect(find.text('MH-12-AB-1234'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'the accident monitoring entry point opens the monitoring screen',
@@ -175,6 +207,34 @@ void main() {
     expect(find.text('No emergency contacts yet'), findsOneWidget);
   });
 
+  testWidgets('the accident history entry point opens the real history screen, '
+      'not the placeholder', (WidgetTester tester) async {
+    // Phase 5.3 replaced the Phase 1 placeholder for this destination. The
+    // dashboard tile is what a driver actually taps, so the assertion has to
+    // run from here: a correct `AccidentHistoryScreen` that nothing routes
+    // to would still leave the placeholder on screen.
+    await _pumpHome(
+      tester,
+      respond: (http.Request request) async =>
+          http.Response(accidentHistoryBody(), 200),
+    );
+
+    await tapInView(tester, find.text('Accident history'));
+    await settleAfterNavigation(tester);
+
+    expect(find.byType(AccidentHistoryScreen), findsOneWidget);
+    expect(find.byType(FeaturePlaceholderScreen), findsNothing);
+    expect(find.text('Not built yet'), findsNothing);
+
+    // The type alone is not enough: a screen that mounted but rendered a
+    // stand-in body would still pass the checks above. The count line is built
+    // from the rows the history call returned, so seeing it proves the real
+    // list rendered from the backend response - and the row's own address
+    // proves the card, not just the screen, is on screen.
+    expect(find.text('1 accident on record'), findsOneWidget);
+    expect(find.text('Jalna Road, Aurangabad'), findsOneWidget);
+  });
+
   testWidgets('signing out clears the session and returns to login', (
     WidgetTester tester,
   ) async {
@@ -193,5 +253,31 @@ void main() {
     expect(services.sessionStore.current, isNull);
     expect(find.byType(LoginScreen), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
+  });
+
+  testWidgets('signing out forgets the last known position', (
+    WidgetTester tester,
+  ) async {
+    // The fake matters: the real source goes through a platform channel that
+    // never answers in a widget test, so taking a fix would hang instead of
+    // exercising the sign-out path.
+    final AppServices services = await _pumpHome(
+      tester,
+      locationSource: FakeLocationSource(),
+    );
+
+    // Stands in for a fix having been taken on the Location screen: the cached
+    // position is the previous driver's whereabouts, and it must not outlive
+    // their session on a shared phone.
+    await services.locationService.takeFix();
+    expect(services.locationService.latestFix, isNotNull);
+
+    await tapInView(tester, find.text('Sign out'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(services.locationService.latestFix, isNull);
+    expect(services.locationService.hasFix, isFalse);
   });
 }

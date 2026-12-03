@@ -6,7 +6,6 @@ import '../controllers/accident_delivery_controller.dart';
 import '../models/accident_severity.dart';
 import '../models/detected_impact.dart';
 import '../models/detection_state.dart';
-import '../models/impact_sample.dart';
 import '../models/location_sample.dart';
 import '../sensors/impact_simulator.dart';
 import '../services/accident_detection_service.dart';
@@ -19,8 +18,7 @@ import '../widgets/info_card.dart';
 import '../widgets/sensor_readout_card.dart';
 
 /// The monitoring screen: what the sensors are reading, what the detector makes
-/// of it, and - from Phase 7 - the one place the driver can send a confirmed
-/// accident to the backend.
+/// of it, and what to do with a detected impact.
 ///
 /// It answers three questions a driver or a developer has to be able to answer
 /// before the feature can be trusted at all:
@@ -34,10 +32,18 @@ import '../widgets/sensor_readout_card.dart';
 /// controlled 15 G spike, and a detector whose thresholds are never exercised on
 /// real hardware is a detector nobody has checked.
 ///
+/// **The confirmation prompt is not here.** A detected impact opens the
+/// "Are you OK?" screen through `AccidentPromptHost`, which wraps the whole
+/// signed-in shell - an accident can happen on any screen, and a question that
+/// only appeared while the driver happened to be looking at this one would
+/// leave the rest of the app silently unconfirmed. This screen stays a
+/// diagnostic view of the same long-lived detection service.
+///
 /// Detection itself still sends nothing: `AccidentDetectionService` has no HTTP
 /// client and no route to the backend. The sending is a separate, deliberate
 /// step - [AccidentAlertPanel] at the foot of the screen, driven by
-/// `AccidentAlertController` - and it happens once, when the driver asks for it.
+/// `AccidentAlertController` - and it is now the fallback for an impact whose
+/// prompt has already been answered or dismissed.
 class AccidentMonitorScreen extends StatefulWidget {
   /// The shared app objects, from which the detection and reporting services
   /// are taken, and [driverId] - the signed-in driver a report is filed
@@ -149,17 +155,17 @@ class _AccidentMonitorScreenState extends State<AccidentMonitorScreen> {
     _submit(ImpactSimulator.freeFallThenImpact(severity));
   }
 
-  /// Sends a simulated set through the service, in order.
+  /// Sends a simulated set through the service, **marked as a test**.
   ///
-  /// Rotation first so the impact record carries a gyroscope reading, then the
-  /// accelerometer samples - which is the order a real event produces them in
-  /// too, since the free-fall has to be seen before the spike it explains.
+  /// Goes through [AccidentDetectionService.submitSimulatedMotion] rather than
+  /// the plain sample entry points, and that is a safety requirement rather than
+  /// a convenience. The mark it applies is what the confirmation flow checks
+  /// before it will contact the server, so a button labelled "simulate" can
+  /// never file a real accident or place a real ambulance call. Feeding these in
+  /// as ordinary samples - which this screen used to do - made the safe test
+  /// mode a label on a button rather than a property of the event.
   void _submit(SimulatedMotion motion) {
-    _detection.submitRotationSample(motion.rotationSample);
-
-    for (final ImpactSample sample in motion.accelerometerSamples) {
-      _detection.submitAccelerometerSample(sample);
-    }
+    _detection.submitSimulatedMotion(motion);
   }
 
   @override
@@ -288,9 +294,10 @@ class _AccidentMonitorScreenState extends State<AccidentMonitorScreen> {
 
       const SizedBox(height: 16),
       Text(
-        'The sensors and the detector run inside the app only. Nothing is sent '
-        'to the server until you press the send button above, and even then it '
-        'is sent once and not repeated.',
+        'The sensors and the detector run inside the app only. Pressing a test '
+        'button simulates an impact, which opens the "Are you OK?" question '
+        'exactly as a real one would - but a simulated impact is marked as a '
+        'test, so answering it sends nothing and places no call.',
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),

@@ -7,9 +7,11 @@ import 'package:accident_alert_app/models/location_status.dart';
 import 'package:accident_alert_app/screens/location_screen.dart';
 import 'package:accident_alert_app/sensors/location_source.dart';
 import 'package:accident_alert_app/widgets/location_fix_card.dart';
+import 'package:accident_alert_app/widgets/location_map.dart';
 import 'package:accident_alert_app/widgets/location_status_notice.dart';
 
 import '../helpers/fake_location_source.dart';
+import '../helpers/offline_tile_provider.dart';
 
 /// The widget under test plus the fake GPS behind it.
 class LocationHarness {
@@ -28,7 +30,11 @@ LocationHarness buildHarness({LocationStatus? status}) {
 
   return LocationHarness(
     widget: MaterialApp(
-      home: LocationScreen(services: AppServices(locationSource: source)),
+      home: LocationScreen(
+        services: AppServices(locationSource: source),
+        // The map otherwise fetches real tiles, which a widget test cannot do.
+        tileProvider: OfflineTileProvider(),
+      ),
     ),
     source: source,
   );
@@ -42,6 +48,17 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 100));
   await tester.pump(const Duration(milliseconds: 100));
+}
+
+/// Scrolls [finder] into view, then taps it.
+///
+/// The map pushes the card's buttons below the fold on the default 600 px test
+/// viewport, so a plain `tap` would land on nothing. Scrolling first is also
+/// what a real driver on a short screen has to do.
+Future<void> scrollAndTap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
 }
 
 void main() {
@@ -86,10 +103,63 @@ void main() {
 
     expect(harness.source.fixCalls, 1);
 
-    await tester.tap(find.text('Take position again'));
+    await scrollAndTap(tester, find.text('Take position again'));
     await settle(tester);
 
     expect(harness.source.fixCalls, 2);
+  });
+
+  testWidgets('the app-bar refresh takes a fresh fix without scrolling', (
+    WidgetTester tester,
+  ) async {
+    final LocationHarness harness = buildHarness();
+
+    await tester.pumpWidget(harness.widget);
+    await settle(tester);
+
+    expect(harness.source.fixCalls, 1);
+
+    // Reachable without scrolling, which is the point of having it: the
+    // card's own button can be below the fold on a short screen.
+    await tester.tap(find.byTooltip('Refresh position'));
+    await settle(tester);
+
+    expect(harness.source.fixCalls, 2);
+  });
+
+  testWidgets('the map is shown alongside the coordinates', (
+    WidgetTester tester,
+  ) async {
+    final LocationHarness harness = buildHarness();
+
+    await tester.pumpWidget(harness.widget);
+    await settle(tester);
+
+    expect(find.byType(LocationMap), findsOneWidget);
+    expect(find.text('© OpenStreetMap'), findsOneWidget);
+    expect(find.text('19.876200, 75.343300'), findsOneWidget);
+  });
+
+  testWidgets('a blocked permission shows no map and disables refresh', (
+    WidgetTester tester,
+  ) async {
+    final LocationHarness harness = buildHarness(
+      status: LocationStatus.deniedForever,
+    );
+
+    await tester.pumpWidget(harness.widget);
+    await settle(tester);
+
+    expect(find.byType(LocationMap), findsNothing);
+
+    // `byTooltip` resolves to the tooltip wrapper, so walk up to the button.
+    final IconButton refresh = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byTooltip('Refresh position'),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(refresh.onPressed, isNull);
   });
 
   testWidgets('denied permission explains itself and offers to ask again', (
@@ -184,10 +254,33 @@ void main() {
     // The retry now succeeds, using the fix the source holds.
     harness.source.fixError = null;
 
-    await tester.tap(find.text('Take position'));
+    await scrollAndTap(tester, find.text('Take position'));
     await settle(tester);
 
     expect(find.text('Current position'), findsOneWidget);
     expect(find.text('19.876200, 75.343300'), findsOneWidget);
+  });
+
+  testWidgets('a later failed fix keeps the last known position on the map', (
+    WidgetTester tester,
+  ) async {
+    final LocationHarness harness = buildHarness();
+
+    await tester.pumpWidget(harness.widget);
+    await settle(tester);
+
+    // A second attempt fails after a successful first one.
+    harness.source.fixError = const LocationUnavailableException(
+      'No GPS fix arrived in time.',
+    );
+    await tester.tap(find.byTooltip('Refresh position'));
+    await settle(tester);
+
+    // The map still shows where the driver last was; the card is what says
+    // that position is not current.
+    expect(find.byType(LocationMap), findsOneWidget);
+    expect(find.text('No position'), findsOneWidget);
+    // `InfoRow` renders its label in upper case, so match what is on screen.
+    expect(find.text('LAST KNOWN POSITION'), findsOneWidget);
   });
 }

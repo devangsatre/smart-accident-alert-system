@@ -6,6 +6,7 @@ import 'package:accident_alert_app/app_services.dart';
 import 'package:accident_alert_app/screens/home_screen.dart';
 import 'package:accident_alert_app/screens/login_screen.dart';
 import 'package:accident_alert_app/screens/splash_screen.dart';
+import 'package:accident_alert_app/sensors/alert_audio.dart';
 import 'package:accident_alert_app/storage/device_id_provider.dart';
 import 'package:accident_alert_app/utils/app_config.dart';
 import 'package:accident_alert_app/widgets/startup_error_view.dart';
@@ -81,7 +82,11 @@ void main() {
     WidgetTester tester,
   ) async {
     // Stands in for "the app was signed in when it was last closed".
-    final AppServices services = AppServices();
+    //
+    // Silent audio because this path lands on the dashboard, which mounts
+    // `AccidentPromptHost`; against the real TTS engine its disposal would
+    // leave a bounded timeout timer pending past the end of the test.
+    final AppServices services = AppServices(alertAudio: SilentAlertAudio());
     await services.sessionStore.save(sampleSession());
 
     await tester.pumpWidget(
@@ -145,7 +150,7 @@ void main() {
   testWidgets('sends a driver with a restored session past the login form', (
     WidgetTester tester,
   ) async {
-    final AppServices services = AppServices();
+    final AppServices services = AppServices(alertAudio: SilentAlertAudio());
     await services.sessionStore.save(sampleSession(name: 'Restored Driver'));
 
     await tester.pumpWidget(

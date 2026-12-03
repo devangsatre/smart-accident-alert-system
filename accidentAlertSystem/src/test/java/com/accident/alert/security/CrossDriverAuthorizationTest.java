@@ -34,6 +34,7 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -247,6 +248,24 @@ class CrossDriverAuthorizationTest {
         }
 
         @Test
+        @DisplayName("the owner's history is read by the token id, not the query parameter")
+        void ownerHistory() throws Exception {
+            authenticateAs(ALICE);
+            when(accidentService.getAccidentResponsesByDriver(ALICE)).thenReturn(List.of());
+
+            accidents.perform(get("/api/accident/history")
+                            .param("driverId", String.valueOf(ALICE))
+                            .accept(APPLICATION_JSON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true));
+
+            // The query parameter is only a hint the guard checks. What gets
+            // passed down is the authenticated id, so a future edit cannot make
+            // the client value authoritative again.
+            verify(accidentService).getAccidentResponsesByDriver(ALICE);
+        }
+
+        @Test
         @DisplayName("the owner still reads their own accident")
         void ownerReads() throws Exception {
             authenticateAs(ALICE);
@@ -382,6 +401,47 @@ class CrossDriverAuthorizationTest {
             drivers.perform(get("/api/driver/device/{deviceId}", "ALICE-PHONE")
                             .accept(APPLICATION_JSON))
                     .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("GET /me ignores a driverId parameter and reads the caller's own profile")
+        void meIgnoresSuppliedDriverId() throws Exception {
+            // Bob is authenticated. Asking for Alice through a query parameter
+            // must not reach her record: the endpoint has no such parameter, so
+            // the id it passes down is the token's.
+            when(driverService.getProfile(BOB))
+                    .thenReturn(com.accident.alert.dto.DriverProfileResponse.builder()
+                            .id(BOB).name("Bob").email("bob@example.com").build());
+
+            drivers.perform(get("/api/driver/me")
+                            .param("driverId", String.valueOf(ALICE))
+                            .accept(APPLICATION_JSON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.id").value(BOB));
+
+            verify(driverService).getProfile(BOB);
+            verify(driverService, never()).getProfile(ALICE);
+        }
+
+        @Test
+        @DisplayName("PUT /me writes to the caller's own record even when the body names Alice")
+        void meIgnoresSuppliedDriverInBody() throws Exception {
+            when(driverService.updateProfile(eq(BOB), any(
+                    com.accident.alert.dto.DriverProfileUpdateRequest.class)))
+                    .thenReturn(com.accident.alert.dto.DriverProfileResponse.builder()
+                            .id(BOB).name("Bob").build());
+
+            drivers.perform(put("/api/driver/me")
+                            .contentType(APPLICATION_JSON)
+                            .accept(APPLICATION_JSON)
+                            .content("{\"id\":" + ALICE + ",\"driverId\":" + ALICE
+                                    + ",\"name\":\"Taken over\",\"phone\":\"9876543210\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.id").value(BOB));
+
+            // DriverProfileUpdateRequest has no id field, so the body cannot
+            // redirect the write - and the service is never asked about Alice.
+            verify(driverService, never()).updateProfile(eq(ALICE), any());
         }
     }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 
 import '../app_services.dart';
 import '../models/location_sample.dart';
@@ -8,6 +9,7 @@ import '../models/location_status.dart';
 import '../sensors/location_source.dart';
 import '../utils/app_config.dart';
 import '../widgets/location_fix_card.dart';
+import '../widgets/location_map.dart';
 import '../widgets/location_status_notice.dart';
 
 /// Where the app currently thinks the driver is.
@@ -25,10 +27,19 @@ import '../widgets/location_status_notice.dart';
 /// retry; the permanent one cannot be fixed in-app, so it sends the driver to
 /// the OS settings page instead.
 class LocationScreen extends StatefulWidget {
-  const LocationScreen({super.key, required this.services});
+  const LocationScreen({super.key, required this.services, this.tileProvider});
 
   /// Shared app objects, supplied by the home screen.
   final AppServices services;
+
+  /// Loads the map's base tiles.
+  ///
+  /// Null in the app, which means the map fetches from OpenStreetMap. It is a
+  /// constructor parameter rather than something the map decides itself
+  /// because a widget test cannot make network requests: the tests pass a
+  /// provider that serves a transparent pixel, so the map, its marker and its
+  /// gestures are all still exercised.
+  final TileProvider? tileProvider;
 
   @override
   State<LocationScreen> createState() => _LocationScreenState();
@@ -181,7 +192,22 @@ class _LocationScreenState extends State<LocationScreen> {
     final LocationStatus? status = _status;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Location')),
+      appBar: AppBar(
+        title: const Text('Location'),
+        actions: <Widget>[
+          // A second refresh entry point, in the bar, because the card's own
+          // button scrolls below the fold on a short screen - and "where am I
+          // now?" is the one thing a driver may open this screen to ask in a
+          // hurry. Disabled while blocked: a fix cannot be taken anyway.
+          IconButton(
+            onPressed: status == null || status.isBlocked || _isBusy
+                ? null
+                : _refresh,
+            tooltip: 'Refresh position',
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: RefreshIndicator(
           // Disabled while blocked: there is nothing to refresh, and letting
@@ -217,6 +243,13 @@ class _LocationScreenState extends State<LocationScreen> {
     }
 
     return <Widget>[
+      // The map comes first: it answers "where am I?" at a glance, and the
+      // coordinate card below is the same answer in a form that can be read
+      // out over the phone. The card is kept rather than replaced by the map
+      // because six decimal places are what a dispatcher can act on, and a
+      // marker alone is not.
+      LocationMap(fix: _fix, tileProvider: widget.tileProvider),
+      const SizedBox(height: 20),
       LocationFixCard(
         fix: _fix,
         errorMessage: _fixError,

@@ -44,6 +44,7 @@ class AccidentReportRequest {
     required this.impactMagnitudeG,
     required this.latitude,
     required this.longitude,
+    this.clientRequestId,
     this.gyroscopeX,
     this.gyroscopeY,
     this.gyroscopeZ,
@@ -78,6 +79,7 @@ class AccidentReportRequest {
 
     return AccidentReportRequest(
       driverId: driverId,
+      clientRequestId: idempotencyKeyFor(driverId: driverId, impact: impact),
       accelerometerX: impact.accelerometer.x,
       accelerometerY: impact.accelerometer.y,
       accelerometerZ: impact.accelerometer.z,
@@ -93,8 +95,30 @@ class AccidentReportRequest {
     );
   }
 
+  /// The idempotency key for one accident, stable across repeats.
+  ///
+  /// `AccidentService.reportAccident` looks this up before doing anything else,
+  /// so a repeated report carrying the same key returns the accident already
+  /// filed for it instead of creating a second row and placing a second
+  /// ambulance call. Derived from the driver and the moment of detection, both
+  /// of which are fixed for one crash - and the detector's cooldown means two
+  /// distinct impacts can never share a `detectedAt`. Deterministic rather than
+  /// random, so rebuilding the request reproduces the same key.
+  static String idempotencyKeyFor({
+    required int driverId,
+    required DetectedImpact impact,
+  }) => 'driver-$driverId-impact-${impact.detectedAt.microsecondsSinceEpoch}';
+
   /// Primary key of the driver the accident belongs to.
   final int driverId;
+
+  /// The backend's idempotency key for this report, when one was supplied.
+  ///
+  /// Sent as `clientRequestId`. A repeat of the same key is treated by the
+  /// backend as the same accident and answered with the row it already stored,
+  /// so this is what makes a repeated report safe rather than a second accident
+  /// row and a second ambulance call.
+  final String? clientRequestId;
 
   /// Impact magnitude in G-force, the unit severity is classified from.
   final double impactMagnitudeG;
@@ -160,6 +184,11 @@ class AccidentReportRequest {
     final String? address = _trimmedOrNull(locationAddress);
     if (address != null) {
       body['locationAddress'] = address;
+    }
+
+    final String? requestId = _trimmedOrNull(clientRequestId);
+    if (requestId != null) {
+      body['clientRequestId'] = requestId;
     }
 
     return body;

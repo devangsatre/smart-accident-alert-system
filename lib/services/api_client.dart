@@ -68,6 +68,27 @@ class ApiClient {
     );
   }
 
+  /// `PUT [path]` with a JSON [body].
+  ///
+  /// Separate from [post] rather than a flag on it: the two answer different
+  /// questions. A POST creates something that may not exist yet; a PUT states
+  /// the complete new value of a record that already does. `PUT /api/driver/me`
+  /// is the latter - it replaces every editable profile field, so a caller
+  /// that omitted one would clear it.
+  Future<ApiResponse> put(
+    String path, {
+    Map<String, dynamic>? body,
+    bool authenticated = true,
+  }) {
+    return _send(
+      () => _httpClient.put(
+        _uriFor(path),
+        headers: _headers(authenticated),
+        body: jsonEncode(body ?? const <String, dynamic>{}),
+      ),
+    );
+  }
+
   /// `DELETE [path]`.
   ///
   /// No body: the backend identifies the record in the path and rejects a

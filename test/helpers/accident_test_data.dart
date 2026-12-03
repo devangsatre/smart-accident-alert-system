@@ -174,6 +174,91 @@ String accidentDeliveryStatusBody({
   });
 }
 
+/// One `AccidentResponse` as `GET /api/accident/history` serialises it.
+///
+/// Deliberately not the same shape as [accidentJson]: the history endpoint
+/// returns `AccidentResponse`, which flattens the driver to `driverId` /
+/// `driverName` / `driverPhone` and drops the raw sensor triples. A test that
+/// fed [accidentJson] to `AccidentHistoryEntry.fromJson` would pass while the
+/// real endpoint failed, so the two fixtures are kept apart.
+///
+/// Every field is a named argument carrying the backend's own default, so a
+/// test states the one thing it is changing rather than restating the body.
+Map<String, dynamic> accidentHistoryRowJson({
+  int id = 42,
+  int driverId = testDriverId,
+  String driverName = 'Rahul Sharma',
+  String driverPhone = '9876543210',
+  double? impactMagnitude = 9.5,
+  String? severity = 'MEDIUM',
+  String? status = 'CONFIRMING',
+  int? confirmationAttempts = 0,
+  int? maxConfirmationAttempts = 3,
+  String? confirmationDeadline,
+  bool? driverResponded = false,
+  double? latitude = 19.8762,
+  double? longitude = 75.3433,
+  String? locationAddress = 'Jalna Road, Aurangabad',
+  bool? alertSent = false,
+  String? alertSentAt,
+  String? detectedAt = '2026-09-19T17:00:00',
+  String? resolvedAt,
+  String? notes,
+  bool? freeFallDetected = false,
+  double? preImpactSpeedKmh,
+  double? postImpactSpeedKmh,
+  bool? falsePositiveSuspected = false,
+  int? falsePositiveScore = 0,
+  String? falsePositiveReason,
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'driverId': driverId,
+    'driverName': driverName,
+    'driverPhone': driverPhone,
+    'impactMagnitude': impactMagnitude,
+    'severity': severity,
+    'status': status,
+    'confirmationAttempts': confirmationAttempts,
+    'maxConfirmationAttempts': maxConfirmationAttempts,
+    'confirmationDeadline': confirmationDeadline,
+    'driverResponded': driverResponded,
+    'latitude': latitude,
+    'longitude': longitude,
+    'locationAddress': locationAddress,
+    'alertSent': alertSent,
+    'alertSentAt': alertSentAt,
+    'detectedAt': detectedAt,
+    'resolvedAt': resolvedAt,
+    'notes': notes,
+    'freeFallDetected': freeFallDetected,
+    'preImpactSpeedKmh': preImpactSpeedKmh,
+    'postImpactSpeedKmh': postImpactSpeedKmh,
+    'falsePositiveSuspected': falsePositiveSuspected,
+    'falsePositiveScore': falsePositiveScore,
+    'falsePositiveReason': falsePositiveReason,
+  };
+}
+
+/// The full `ApiResponse<List<AccidentResponse>>` body from
+/// `GET /api/accident/history?driverId=`.
+String accidentHistoryBody({
+  List<Map<String, dynamic>>? accidents,
+  int driverId = testDriverId,
+  String? message,
+}) {
+  final List<Map<String, dynamic>> rows =
+      accidents ?? <Map<String, dynamic>>[accidentHistoryRowJson()];
+
+  return jsonEncode(<String, dynamic>{
+    'success': true,
+    'message':
+        message ?? 'Found ${rows.length} accident(s) for driver $driverId',
+    'data': rows,
+    'timestamp': '2026-09-19T17:05:00',
+  });
+}
+
 /// A `DetectedImpact` with everything a report needs.
 ///
 /// [withLocation] defaults to true, because the endpoint requires coordinates;

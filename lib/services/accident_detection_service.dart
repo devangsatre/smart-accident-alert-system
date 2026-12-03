@@ -9,6 +9,7 @@ import '../models/location_sample.dart';
 import '../models/rotation_sample.dart';
 import '../sensors/accident_detector.dart';
 import '../sensors/impact_location_tracker.dart';
+import '../sensors/impact_simulator.dart';
 import '../sensors/motion_source.dart';
 import '../utils/app_config.dart';
 import 'location_service.dart';
@@ -55,7 +56,12 @@ class AccidentDetectionService extends ChangeNotifier {
   }) : detector = detector ?? AccidentDetector(),
        locationTracker =
            locationTracker ??
-           ImpactLocationTracker(locationService: locationService);
+           ImpactLocationTracker(locationService: locationService) {
+    // A fix obtained at any point - the poll, the confirmation flow's refresh,
+    // or the post-impact sample - is offered to the record held here. See
+    // [_onFixTaken].
+    this.locationTracker.onFixTaken = _onFixTaken;
+  }
 
   /// The device's accelerometer and gyroscope.
   final MotionSource motionSource;
@@ -227,10 +233,16 @@ class AccidentDetectionService extends ChangeNotifier {
   /// because it is the same entry point the real stream takes - a simulated
   /// sample runs through the detector's real thresholds, free-fall accumulation
   /// and cooldown rather than short-circuiting any of them.
-  void submitAccelerometerSample(ImpactSample sample) {
+  void submitAccelerometerSample(
+    ImpactSample sample, {
+    bool isSimulated = false,
+  }) {
     _latestAccelerometer = sample;
 
-    final DetectedImpact? impact = detector.acceptImpactSample(sample);
+    final DetectedImpact? impact = detector.acceptImpactSample(
+      sample,
+      isSimulated: isSimulated,
+    );
 
     if (impact != null) {
       _handleImpact(impact);
@@ -238,6 +250,24 @@ class AccidentDetectionService extends ChangeNotifier {
     }
 
     _notifyReadout();
+  }
+
+  /// Feeds a whole simulated event in, marked as a test.
+  ///
+  /// The single entry point the monitoring screen's test buttons use. The mark
+  /// is applied here rather than by each caller because the confirmation flow
+  /// refuses to raise a real alert for a simulated impact - a caller that
+  /// forgot the flag would turn a test button into an ambulance call.
+  ///
+  /// Rotation goes first so the impact record carries a gyroscope reading,
+  /// which is the order a real event produces them in: the free-fall has to be
+  /// seen before the spike it explains.
+  void submitSimulatedMotion(SimulatedMotion motion) {
+    submitRotationSample(motion.rotationSample);
+
+    for (final ImpactSample sample in motion.accelerometerSamples) {
+      submitAccelerometerSample(sample, isSimulated: true);
+    }
   }
 
   /// Feeds one gyroscope reading in.
@@ -261,6 +291,62 @@ class AccidentDetectionService extends ChangeNotifier {
   /// sensors quiet, is never.
   Future<void> refreshLocation() async {
     await locationTracker.refresh();
+
+    // The fix itself is attached by [_onFixTaken], which the tracker calls from
+    // whichever path obtained it. All this has to do is repaint.
+    _notify();
+  }
+
+  /// Waits for a fix, retrying once, for a caller that needs a position *now*.
+  ///
+  /// [refreshLocation] joins whatever attempt is already in flight, which is
+  /// right for the "find me" button but not sufficient for the confirmation
+  /// flow: by the time the driver presses NEED HELP that earlier attempt may
+  /// already have failed, and joining a finished failure returns immediately
+  /// with nothing. This asks the tracker for a fresh attempt when the joined one
+  /// produced no fix, so a position that became available during the countdown
+  /// is actually picked up rather than missed.
+  ///
+  /// Always completes: a device with no GPS simply uses its attempts up. The
+  /// caller still bounds the whole wait, because one attempt can take up to
+  /// `AppConfig.locationFixTimeout`.
+  Future<void> awaitLocation({int attempts = 2}) async {
+    await locationTracker.waitForFix(attempts: attempts);
+
+    // Any fix obtained is attached by [_onFixTaken]; this is only the repaint.
+    _notify();
+  }
+
+  /// Gives the current impact a fix it was recorded without.
+  ///
+  /// Called by `ImpactLocationTracker` for every fix it stores - the poll, an
+  /// explicit refresh, and the post-impact sample - which is the whole point of
+  /// routing them through one callback. Attaching only on the explicit refresh
+  /// left the common case broken: a fix arriving from the background poll never
+  /// reached the impact, so an accident detected before GPS locked stayed
+  /// unreportable even after a position was known.
+  void _onFixTaken() {
+    if (_isDisposed) {
+      return;
+    }
+
+    final DetectedImpact? impact = _latestImpact;
+
+    if (impact == null || impact.hasLocation) {
+      // Nothing recorded yet, or it already carries the moment-of-impact
+      // position - which is more accurate than anything taken later, because
+      // this one describes where the phone has since been moved to.
+      return;
+    }
+
+    _latestImpact = impact.withLocationContext(
+      location: locationTracker.latestFix,
+      // The speed is deliberately not revived: it is a *pre-impact* reading,
+      // and the tracker's current speed is whatever the phone is doing now.
+      // Keeping the old null keeps the false-positive score honest.
+      preImpactSpeedKmh: impact.preImpactSpeedKmh,
+    );
+
     _notify();
   }
 
